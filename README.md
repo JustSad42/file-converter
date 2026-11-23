@@ -3,6 +3,8 @@
 Convert and compress images, videos, audio and PDFs on Windows. Drag files in, pick a format, done.
 Your originals are never changed.
 
+![File Converter after converting five pictures to WebP](docs/screenshots/convert-done.webp)
+
 ## Download
 
 **[Download the latest version](https://github.com/JustSad42/file-converter/releases/latest)**: get the
@@ -31,5 +33,9 @@ The first time you convert audio or video, it asks to download FFmpeg (a free he
 - **Audio:** MP3, M4A, WAV, FLAC, OGG, Opus. Even out volume, trim, join.
 - **PDF:** pages to pictures, compress, merge.
 - **Extras:** paste from the clipboard, a clipboard hotkey, presets, watch folder, history with undo.
+
+| Video: change format without re-encoding | History with undo |
+| --- | --- |
+| ![Video options](docs/screenshots/video-options.png) | ![History of conversions](docs/screenshots/history.png) |
 
 To remove it: Settings → Apps → Installed apps → File Converter → Uninstall.
