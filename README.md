@@ -39,3 +39,7 @@ The first time you convert audio or video, it asks to download FFmpeg (a free he
 | ![Video options](docs/screenshots/video-options.png) | ![History of conversions](docs/screenshots/history.png) |
 
 To remove it: Settings → Apps → Installed apps → File Converter → Uninstall.
+
+## Source
+
+The app is written in Rust (`rust/`). Build notes are in [DEVELOPING.md](DEVELOPING.md).

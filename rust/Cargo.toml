@@ -1,0 +1,58 @@
+[package]
+name = "fileconverter"
+version = "4.6.2"
+edition = "2021"
+description = "Convert and compress images, videos and audio"
+
+[[bin]]
+name = "FileConverter"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "persistence", "default_fonts", "clipboard", "accesskit"] }
+egui = "0.37"
+egui_extras = "0.37"
+raw-window-handle = "0.6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff", "webp", "ico", "pnm", "tga", "qoi", "dds"] }
+jpeg-encoder = "0.7"
+tiff = { version = "0.11", features = ["lzw"] }
+png = "0.18"
+webp = "0.3"
+ravif = { version = "0.13", default-features = false, features = ["threading", "asm"] }
+rayon = "1"
+fast_image_resize = { version = "5", features = ["image"] }
+color_quant = "1.1"
+ab_glyph = "0.2"
+lopdf = "0.47"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = "3"
+sha2 = "0.10"
+fax = "0.2"
+zip = { version = "2", default-features = false, features = ["deflate", "deflate64"] }
+winreg = "0.55"
+rfd = "0.15"
+filetime = "0.2"
+chrono = "0.4"
+fastrand = "2"
+windows = { version = "0.61", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO",
+  "Win32_System_Threading", "Win32_System_Com", "Win32_System_Ole", "Win32_System_DataExchange",
+  "Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_System_WinRT", "Win32_System_SystemInformation",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_Graphics_Gdi", "Win32_Graphics_Imaging",
+  "Data_Pdf", "Data_Xml_Dom", "UI_Notifications", "Storage", "Storage_Streams", "Foundation", "Graphics_Imaging",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 2
