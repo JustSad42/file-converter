@@ -212,12 +212,13 @@ impl eframe::App for Converter {
                     .raw
                     .dropped_files
                     .iter()
-                    .filter_map(|file| file.path.clone())
+                    .map(|file| file.path().to_path_buf())
+                    .filter(|path| !path.as_os_str().is_empty())
                     .collect()
             });
             self.add_paths(files);
         }
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.heading("File Converter");
             ui.horizontal(|ui| {
                 if ui.add_enabled(!busy, Button::new("Add files…")).clicked() {
