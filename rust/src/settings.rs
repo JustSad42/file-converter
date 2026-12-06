@@ -12,11 +12,18 @@ pub fn config_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("FILECONVERTER_CONFIG_DIR") {
         return PathBuf::from(d); // tests use a scratch folder
     }
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("FileConverter")
+    #[cfg(windows)]
+    return std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("FileConverter");
+    #[cfg(target_os = "macos")]
+    return std::env::home_dir().unwrap_or_else(std::env::temp_dir)
+        .join("Library/Application Support/File Converter");
 }
 
 pub fn local_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(config_dir).join("FileConverter")
+    #[cfg(windows)]
+    return std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(config_dir).join("FileConverter");
+    #[cfg(target_os = "macos")]
+    return config_dir();
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

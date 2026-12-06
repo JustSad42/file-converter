@@ -1,5 +1,30 @@
 # File Converter
 
+## macOS preview (Apple silicon)
+
+The preview uses the shared conversion engine for drag-and-drop image, audio, and video conversion, plus PDF compression and merging. Install FFmpeg with `brew install ffmpeg` for audio and video. The app finds both FFmpeg and FFprobe in the standard Homebrew location when launched from Finder. HEIC input uses macOS Image I/O. The preview keeps the originals and uses a separate macOS app window.
+
+Build on Apple silicon with a Rust toolchain and Xcode command line tools:
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml
+cargo build --release --locked --manifest-path rust/Cargo.toml
+bash scripts/package-macos.sh
+```
+
+The **File Converter macOS** workflow builds the same test DMG as an Actions artifact. For a public release, publish the Windows release with the existing script, then run the macOS workflow on the matching version tag with **publish** enabled. Configure the repository with these Actions secrets:
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE` | Base64-encoded Developer ID Application certificate and private key exported as a PKCS#12 file |
+| `MACOS_CERTIFICATE_PASSWORD` | Password for the PKCS#12 file |
+| `MACOS_SIGNING_IDENTITY` | Developer ID Application signing identity |
+| `MACOS_NOTARY_KEY` | Base64-encoded App Store Connect team API private key |
+| `MACOS_NOTARY_KEY_ID` | App Store Connect API key ID |
+| `MACOS_NOTARY_ISSUER` | App Store Connect issuer ID |
+
+The publish job signs the app and disk image, waits for Apple notarization, staples the ticket, and uploads the DMG to the existing release.
+
 Convert and compress images, videos and audio on Windows. Your originals are never changed
 (unless you tick "Move originals to the Recycle Bin").
 

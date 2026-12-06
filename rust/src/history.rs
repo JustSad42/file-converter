@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::config_dir;
+#[cfg(windows)]
 use crate::winutil::{recycle, restore_from_recycle_bin};
 
 const LIMIT: usize = 500;
@@ -87,6 +88,7 @@ pub fn clear() {
 
 /// Undo conversions: move their results to the Recycle Bin and restore recycled originals.
 /// Returns (results removed, originals restored, problems).
+#[cfg(windows)]
 pub fn undo(ids: &std::collections::HashSet<String>) -> (usize, usize, Vec<String>) {
     let (mut removed, mut restored, mut problems) = (0, 0, vec![]);
     let _g = LOCK.lock();

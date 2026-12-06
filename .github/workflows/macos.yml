@@ -1,0 +1,105 @@
+name: File Converter macOS
+
+on:
+  push:
+    branches: ['**']
+    paths: ['rust/**', 'assets/icon.ico', 'scripts/package-macos.sh', '.github/workflows/macos.yml']
+  pull_request:
+    paths: ['rust/**', 'assets/icon.ico', 'scripts/package-macos.sh', '.github/workflows/macos.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Sign, notarize, and attach the DMG to the existing GitHub release for this version tag
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Test conversion on Apple silicon
+        working-directory: rust
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          cargo test --locked
+      - name: Build and package
+        run: |
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          bash scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FileConverter-macOS-arm64-test
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_type == 'tag'
+    needs: build
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FileConverter-macOS-arm64-test
+          path: dist
+      - name: Sign, notarize, and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          for name in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD MACOS_SIGNING_IDENTITY MACOS_NOTARY_KEY MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER; do
+            test -n "${!name}" || { echo "::error::Missing repository secret $name"; exit 1; }
+          done
+
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' rust/Cargo.toml | head -n 1)
+          test "$GITHUB_REF_NAME" = "v$version"
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null
+
+          signing_dir=$(mktemp -d)
+          mount_dir="$signing_dir/mount"
+          keychain="$signing_dir/signing.keychain-db"
+          cleanup() {
+            hdiutil detach "$mount_dir" >/dev/null 2>&1 || true
+            security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            rm -rf "$signing_dir"
+          }
+          trap cleanup EXIT
+          mkdir "$mount_dir"
+          dmg="dist/FileConverter-$version-macOS-arm64.dmg"
+          hdiutil attach "$dmg" -mountpoint "$mount_dir" -nobrowse
+          ditto "$mount_dir/File Converter.app/Contents/MacOS/FileConverter" "$signing_dir/FileConverter"
+          hdiutil detach "$mount_dir"
+
+          printf '%s' "$MACOS_CERTIFICATE" | base64 -D > "$signing_dir/certificate.p12"
+          printf '%s' "$MACOS_NOTARY_KEY" | base64 -D > "$signing_dir/notary.p8"
+          keychain_password=$(openssl rand -hex 24)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$signing_dir/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+
+          SIGNING_KEYCHAIN="$keychain" bash scripts/package-macos.sh "$signing_dir/FileConverter"
+          xcrun notarytool submit "$dmg" --key "$signing_dir/notary.p8" \
+            --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          gh release upload "$GITHUB_REF_NAME" "$dmg" --repo "$GITHUB_REPOSITORY"
