@@ -9,6 +9,7 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -18,10 +19,30 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::Value;
 
 use crate::formats::{ext_lower, file_name, fmt_time, output_path};
+#[cfg(windows)]
 use crate::net;
 use crate::settings::{local_dir, MediaOptions};
 
 pub const NO_WINDOW: u32 = 0x0800_0000;
+
+#[cfg(target_os = "macos")]
+trait CommandFlags {
+    fn creation_flags(&mut self, flags: u32) -> &mut Self;
+}
+
+#[cfg(target_os = "macos")]
+impl CommandFlags for Command {
+    fn creation_flags(&mut self, _: u32) -> &mut Self { self }
+}
+
+#[cfg(windows)]
+const FFMPEG_EXE: &str = "ffmpeg.exe";
+#[cfg(windows)]
+const FFPROBE_EXE: &str = "ffprobe.exe";
+#[cfg(target_os = "macos")]
+const FFMPEG_EXE: &str = "ffmpeg";
+#[cfg(target_os = "macos")]
+const FFPROBE_EXE: &str = "ffprobe";
 
 #[derive(Debug)]
 pub enum MediaError {
@@ -228,6 +249,7 @@ impl Control {
     }
 
     /// Freeze / unfreeze the running FFmpeg process (archive compression pauses this way).
+    #[cfg(windows)]
     pub fn suspend(&self, on: bool) {
         #[link(name = "ntdll")]
         extern "system" {
@@ -418,13 +440,27 @@ pub fn app_ffmpeg_dir() -> PathBuf {
     local_dir().join("ffmpeg")
 }
 
+#[cfg(windows)]
 const FFMPEG_RELEASES_API: &str = "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest";
+#[cfg(windows)]
 const FFMPEG_FALLBACK_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 
 static FFMPEG_CACHE: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
 
+#[cfg(windows)]
 fn which(exe: &str) -> Option<PathBuf> {
     std::env::var_os("PATH")?.to_str()?.split(';').map(|d| Path::new(d.trim_matches('"')).join(exe)).find(|p| p.is_file())
+}
+
+#[cfg(target_os = "macos")]
+fn which(exe: &str) -> impl Iterator<Item = PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(exe))
+        .filter(|file| file.is_file())
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// (ffmpeg, ffprobe) paths, or None if FFmpeg isn't installed.
@@ -437,9 +473,14 @@ pub fn find_ffmpeg() -> Option<(PathBuf, PathBuf)> {
         }
     }
     let app_only = std::env::var("FILECONVERTER_IGNORE_SYSTEM_FFMPEG").as_deref() == Ok("1");
-    let mut candidates = vec![app_ffmpeg_dir().join("bin").join("ffmpeg.exe")];
+    let mut candidates = vec![app_ffmpeg_dir().join("bin").join(FFMPEG_EXE)];
     if !app_only {
-        candidates.extend(which("ffmpeg.exe"));
+        candidates.extend(which(FFMPEG_EXE));
+        #[cfg(target_os = "macos")]
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] {
+            candidates.push(Path::new(dir).join(FFMPEG_EXE));
+        }
+        #[cfg(windows)]
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             let pk = PathBuf::from(local).join("Microsoft").join("WinGet").join("Packages");
             if let Ok(rd) = std::fs::read_dir(&pk) {
@@ -452,11 +493,13 @@ pub fn find_ffmpeg() -> Option<(PathBuf, PathBuf)> {
                 }
             }
         }
+        #[cfg(windows)]
         candidates.push(PathBuf::from(r"C:\ffmpeg\bin\ffmpeg.exe"));
+        #[cfg(windows)]
         candidates.push(PathBuf::from(r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"));
     }
     for ff in candidates {
-        let probe = ff.with_file_name("ffprobe.exe");
+        let probe = ff.with_file_name(FFPROBE_EXE);
         if ff.is_file() && probe.is_file() {
             if let Ok(mut c) = FFMPEG_CACHE.lock() {
                 *c = Some((ff.clone(), probe.clone()));
@@ -468,6 +511,7 @@ pub fn find_ffmpeg() -> Option<(PathBuf, PathBuf)> {
 }
 
 /// (download URL, size in bytes or 0, expected sha256) for the official 'essentials' Windows build.
+#[cfg(windows)]
 fn ffmpeg_source() -> std::result::Result<(String, u64, String), String> {
     if let Ok(rel) = net::get_json(FFMPEG_RELEASES_API) {
         for a in rel.get("assets").and_then(Value::as_array).into_iter().flatten() {
@@ -485,6 +529,7 @@ fn ffmpeg_source() -> std::result::Result<(String, u64, String), String> {
 }
 
 /// Download FFmpeg into the app's own folder (no admin, no winget). Verifies the SHA-256 checksum.
+#[cfg(windows)]
 pub fn download_ffmpeg(progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<()> {
     let (url, size, expected) = ffmpeg_source()?;
     let dir = app_ffmpeg_dir();
@@ -534,6 +579,7 @@ pub fn download_ffmpeg(progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Resu
     find_ffmpeg().map(|_| ()).ok_or_else(|| "FFmpeg was downloaded but couldn't be found.".into())
 }
 
+#[cfg(windows)]
 pub fn install_ffmpeg_command() -> Vec<&'static str> {
     vec!["winget", "install", "-e", "--id", "Gyan.FFmpeg", "--accept-source-agreements", "--accept-package-agreements"]
 }
@@ -556,7 +602,11 @@ pub struct Info {
 }
 
 fn tools() -> Result<(PathBuf, PathBuf)> {
-    find_ffmpeg().ok_or_else(|| "FFmpeg isn't installed. Use Settings → Download FFmpeg.".into())
+    #[cfg(windows)]
+    let message = "FFmpeg isn't installed. Use Settings → Download FFmpeg.";
+    #[cfg(target_os = "macos")]
+    let message = "FFmpeg and FFprobe are required for audio and video. Run brew install ffmpeg in Terminal.";
+    find_ffmpeg().ok_or_else(|| message.into())
 }
 
 /// ffprobe's full JSON description (format + streams) of a file.

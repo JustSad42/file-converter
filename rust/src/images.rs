@@ -12,7 +12,9 @@ use image::{
 
 use crate::formats::{ext_lower, human_size, output_path};
 use crate::settings::ImageOptions;
-use crate::{pdf, wic};
+use crate::pdf;
+#[cfg(windows)]
+use crate::wic;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -225,6 +227,7 @@ pub fn open(src: &Path, want_frames: bool) -> Result<Loaded> {
     let data = std::fs::read(src).map_err(|e| format!("Can't open image: {e}"))?;
     match decode_bytes(&data, want_frames) {
         Ok(l) => Ok(l),
+        #[cfg(windows)]
         Err(first) => match wic::decode(src) {
             Ok(img) => Ok(Loaded { img: DynamicImage::ImageRgba8(img), icc: None, exif: None, frames: None }),
             Err(_) => {
@@ -240,6 +243,8 @@ pub fn open(src: &Path, want_frames: bool) -> Result<Loaded> {
                 }
             }
         },
+        #[cfg(target_os = "macos")]
+        Err(first) => crate::macos::decode_image(src).map_err(|_| format!("Can't open image: {first}")),
     }
 }
 
@@ -251,7 +256,10 @@ pub fn load_for_display_path(src: &Path) -> Result<RgbaImage> {
 pub fn load_for_display_bytes(data: &[u8]) -> Result<RgbaImage> {
     match decode_bytes(data, false) {
         Ok(l) => Ok(l.img.to_rgba8()),
+        #[cfg(windows)]
         Err(e) => wic::decode_bytes(data).map_err(|_| e),
+        #[cfg(target_os = "macos")]
+        Err(e) => Err(e),
     }
 }
 
@@ -358,9 +366,16 @@ fn scale(img: &DynamicImage, factor: f64) -> DynamicImage {
 
 // ---------------------------------------------------------------- watermark
 
-fn load_font(names: &[&str]) -> Option<ab_glyph::FontVec> {
+fn load_font(_names: &[&str]) -> Option<ab_glyph::FontVec> {
+    #[cfg(windows)]
     let dir = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows")).join("Fonts");
-    names.iter().find_map(|n| std::fs::read(dir.join(n)).ok().and_then(|d| ab_glyph::FontVec::try_from_vec(d).ok()))
+    #[cfg(windows)]
+    return _names.iter().find_map(|n| std::fs::read(dir.join(n)).ok().and_then(|d| ab_glyph::FontVec::try_from_vec(d).ok()));
+    #[cfg(target_os = "macos")]
+    return ["Arial Bold.ttf", "Arial.ttf"].iter().find_map(|name| {
+        let data = std::fs::read(Path::new("/System/Library/Fonts/Supplemental").join(name)).ok()?;
+        ab_glyph::FontVec::try_from_vec(data).ok()
+    });
 }
 
 /// Draw `text` into a new RGBA image (white text with a soft shadow) about `target_w` pixels wide.
@@ -814,7 +829,10 @@ fn encode(work: &Work, key: &str, quality: i64, meta: &Meta, opts: &ImageOptions
         }
         "webp" => encode_webp(img, quality, meta),
         "avif" => encode_avif(img, quality, meta, 6),
+        #[cfg(windows)]
         "heic" => wic::encode_heic(&img.to_rgba8(), quality),
+        #[cfg(target_os = "macos")]
+        "heic" => Err("Choose another output format to convert a HEIC image on macOS.".into()),
         "gif" => encode_gif(img),
         "bmp" => encode_with_image_crate(img, image::ImageFormat::Bmp),
         "tiff" => encode_tiff(img),

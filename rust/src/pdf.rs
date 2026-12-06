@@ -8,6 +8,7 @@ use lopdf::{Document, Object, ObjectId};
 
 use crate::formats::{output_path, plural, stem};
 use crate::settings::PdfOptions;
+#[cfg(windows)]
 use crate::wic;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -83,6 +84,7 @@ pub fn images_to_pdf(pages: &[PdfImage]) -> Vec<u8> {
 // ---------------------------------------------------------------- pages to pictures
 
 /// Render every page to PNG/JPG. Returns (first page file, note).
+#[cfg(windows)]
 pub fn to_images(src: &Path, out_dir: Option<&Path>, opts: &PdfOptions, name: Option<&str>, progress: &dyn Fn(f32)) -> Result<(PathBuf, String)> {
     let ext = if opts.fmt == "jpg" { "jpg" } else { "png" };
     let base = name.map(str::to_string).unwrap_or_else(|| stem(src));

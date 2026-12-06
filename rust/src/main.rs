@@ -7,37 +7,69 @@
 //!     FileConverter --register | --unregister      add/remove the Explorer menu
 //!     FileConverter --selftest [report.txt]        check the packaged app (used by build.ps1)
 
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(target_os = "macos")]
+fn main() -> eframe::Result {
+    macos::run()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+compile_error!("File Converter supports Windows and macOS.");
+
+#[cfg(windows)]
 mod archive;
+#[cfg(windows)]
 mod clip;
+#[cfg(windows)]
 mod dupes;
 mod formats;
+#[cfg(windows)]
 mod heic;
 mod history;
 mod images;
+#[cfg(windows)]
 mod ipc;
 mod jobs;
+#[cfg(windows)]
 mod jxl;
 mod media;
+#[cfg(windows)]
 mod net;
 mod pdf;
 mod settings;
+#[cfg(windows)]
 mod shell;
+#[cfg(windows)]
 mod toast;
+#[cfg(windows)]
 mod tray;
+#[cfg(windows)]
 mod ui;
+#[cfg(windows)]
 mod updater;
+#[cfg(windows)]
 mod watch;
+#[cfg(windows)]
 mod ziparch;
+#[cfg(windows)]
 mod wic;
+#[cfg(windows)]
 mod winutil;
 
+#[cfg(windows)]
 use std::path::PathBuf;
 
+#[cfg(windows)]
 use ui::main_window::{Inbox, MainApp, Msg};
+#[cfg(windows)]
 use ui::quick::{quick_for, QuickApp};
 
+#[cfg(windows)]
 fn log_error(text: &str) {
     let dir = settings::config_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -47,6 +79,7 @@ fn log_error(text: &str) {
     }
 }
 
+#[cfg(windows)]
 fn md5ish(s: &str) -> String {
     // stable short id for a preset's pipe name (FNV-1a)
     let mut h: u64 = 0xcbf29ce484222325;
@@ -57,6 +90,7 @@ fn md5ish(s: &str) -> String {
     format!("{h:016x}")[..10].to_string()
 }
 
+#[cfg(windows)]
 fn selftest(out: PathBuf) {
     let mut lines = vec![];
     let dir = std::env::temp_dir().join(format!("fc-selftest-{}", std::process::id()));
@@ -86,6 +120,7 @@ fn selftest(out: PathBuf) {
     let _ = std::fs::write(out, lines.join("\n"));
 }
 
+#[cfg(windows)]
 fn main() {
     std::panic::set_hook(Box::new(|info| log_error(&format!("panic: {info}"))));
     let args: Vec<String> = std::env::args().skip(1).collect();

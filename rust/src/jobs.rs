@@ -9,7 +9,9 @@ use std::sync::Arc;
 use crate::formats::{kind_of, render_name, Kind};
 use crate::media::{self, MediaError};
 use crate::settings::Settings;
-use crate::{history, images, pdf, winutil};
+use crate::{history, images, pdf};
+#[cfg(windows)]
+use crate::winutil;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -66,7 +68,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
-        if p.is_dir() {
+        if p.is_dir() && !p.is_symlink() {
             walk(&p, out);
         } else {
             out.push(p);
@@ -146,9 +148,18 @@ impl Ctx {
             notes.push(note);
         }
         if self.s.general.keep_dates {
+            #[cfg(windows)]
             winutil::copy_file_dates(&jobs[0].src, &out);
+            #[cfg(target_os = "macos")]
+            if let Ok(meta) = std::fs::metadata(&jobs[0].src) {
+                let _ = filetime::set_file_times(&out,
+                    filetime::FileTime::from_last_access_time(&meta),
+                    filetime::FileTime::from_last_modification_time(&meta));
+            }
         }
+        #[allow(unused_mut)]
         let mut recycled = false;
+        #[cfg(windows)]
         if self.s.general.recycle_originals {
             let srcs: Vec<PathBuf> = jobs.iter().map(|j| j.src.clone()).collect();
             if winutil::recycle(&srcs) {
@@ -319,11 +330,14 @@ fn run_pdfs(ctx: &Ctx, mut jobs: Vec<Job>) {
         let opts = opts_for(job, &s.pdf, |o, f| o.fmt = f.into());
         let dest = ctx.dest(job);
         let r = match opts.fmt.as_str() {
+            #[cfg(windows)]
             "png" | "jpg" => {
                 let name = ctx.name(job, &opts.fmt);
                 let id = job.id;
                 pdf::to_images(&job.src, Some(&dest), &opts, name.as_deref(), &|p| ctx.send(Event::Progress(id, p)))
             }
+            #[cfg(target_os = "macos")]
+            "png" | "jpg" => Err("PDF page export requires Windows. Choose Compress PDF or Merge into one.".into()),
             "merge" => Ok((job.src.clone(), "add at least two PDFs to merge".into())),
             _ => pdf::compress(&job.src, Some(&dest), &opts, ctx.name(job, "pdf").as_deref()),
         };
